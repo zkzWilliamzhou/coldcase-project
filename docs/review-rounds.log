@@ -1,0 +1,11 @@
+ROUND 1 input handling and resource limits | tests=19 | failures=0 | errors=0 | PASS
+ROUND 2 path and symlink trust | tests=4 | failures=0 | errors=0 | PASS
+ROUND 3 subprocess and git | tests=2 | failures=0 | errors=0 | PASS
+ROUND 4 persistence and hash chain | tests=8 | failures=0 | errors=0 | PASS
+ROUND 5 output rendering and secret leakage | tests=14 | failures=0 | errors=0 | PASS
+ROUND 6 determinism and resources | tests=5 | failures=0 | errors=0 | PASS
+ROUND 7 isolation and supply chain | tests=2 | failures=0 | errors=0 | PASS
+ROUND 8 final regression and behaviour freeze | tests=14 | failures=0 | errors=0 | PASS
+ROUND 9 functional requirements, every command end to end | tests=6 | failures=0 | errors=0 | PASS
+ROUND 10 release audit, byte-identical behaviour after architecture refactor | tests=4 | failures=0 | errors=0 | PASS
+TOTAL: 10/10 rounds passed

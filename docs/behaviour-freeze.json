@@ -1,0 +1,14 @@
+{
+  "artifacts": {
+    "calibration.json": "b1152a7e0f5f4dd5466bd5fbb26ed82b2da18566c8cad11e3070ace5fff3667c",
+    "evidence.head.json": "3b627324077831f19ac03edc9625fdfbd524e623bc891f9f8e54de816faa68e5",
+    "evidence.json": "6d3b7a5ce0063fa231b3ab1ed174248df29584290e78ef135bbe60e19df5fe10",
+    "report.html": "df8f355ee24a64105c9a62475ad6f337071a33a816461363cd1b2cd299e99f95",
+    "report.md": "00717572ac0fd0057730b6cefd26f37bb5fa20d95a0ea03c3fa074030bc693e8",
+    "trace.json": "a0f0a53ac2e371ab147fa72d1a11c34e3f302a02e4fad5b6017749cd03cf53e5"
+  },
+  "behavior_sha256": "cd035460919b265af125e1ddc31cb2aaf16d3aef76521a9d92ab2a6992fadeb3",
+  "demo_root": "/tmp/coldcase-snapshot",
+  "stdout_bytes": 2108,
+  "stdout_sha256": "fc198768a0dc377f82fca7933e2f1620871e5b1d5d7a7579fbe96d684f9002a6"
+}

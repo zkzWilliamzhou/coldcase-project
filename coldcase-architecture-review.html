@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>coldcase architecture review</title>
+<style>
+body{font:15px/1.55 -apple-system,BlinkMacSystemFont,Segoe UI,sans-serif;
+margin:0 auto;max-width:1080px;padding:2rem 1rem;color:#1b1f24;background:#fafbfc}
+h1{font-size:1.7rem;margin-bottom:.2rem}h2{font-size:1.15rem;margin-top:2.4rem}
+.sub{color:#57606a;margin-top:0}
+.card{background:#fff;border:1px solid #d0d7de;border-radius:8px;padding:1.2rem 1.4rem;margin:1rem 0}
+.badge{display:inline-block;font-size:.75rem;font-weight:700;padding:.15rem .5rem;
+border-radius:999px;letter-spacing:.02em}
+.strong{background:#dafbe1;color:#116329}
+.worth{background:#fff8c5;color:#7d4e00}
+.spec{background:#fbefff;color:#8250df}
+pre{background:#f6f8fa;border:1px solid #d0d7de;border-radius:6px;padding:.8rem;
+overflow:auto;font:12px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+table{border-collapse:collapse;width:100%;background:#fff}
+th,td{border:1px solid #d0d7de;padding:.45rem .6rem;text-align:left;vertical-align:top}
+th{background:#f6f8fa}
+code{background:#f6f8fa;padding:.1rem .25rem;border-radius:3px}
+.note{background:#ddf4ff;border:1px solid #54aeff;padding:.8rem 1rem;border-radius:6px}
+.vocab{color:#8250df;font-weight:600}
+</style>
+</head>
+<body>
+<h1>coldcase architecture review</h1>
+<p class="sub">Deletion test, ranked deepening candidates, behaviour freeze in force. Report written outside the repository.</p>
+
+<div class="note">
+<strong>Hard constraint.</strong> Every refactor below keeps the public CLI commands, arguments,
+output schemas, exit codes and golden fixture bytes identical. A SHA-256 behaviour snapshot
+taken before any edit is
+<code>cd035460919b265af125e1ddc31cb2aaf16d3aef76521a9d92ab2a6992fadeb3</code>.
+Any difference blocks the change.
+</div>
+
+<h2>Method</h2>
+<p>Scope came from recent change hotspots, not from a full scan. The modules that changed most
+during the eight review rounds were <code>cli.py</code>, <code>util.py</code>,
+<code>ledger.py</code>, <code>redaction.py</code> and <code>report.py</code>. Each suspect went
+through the <span class="vocab">deletion test</span>: would deleting it concentrate complexity
+behind a smaller <span class="vocab">interface</span>, or just move the same complexity
+somewhere else? Only a "yes, concentrates" result earns a <span class="vocab">depth</span>
+increase. Vocabulary used: <span class="vocab">module</span>,
+<span class="vocab">interface</span>, <span class="vocab">depth</span>,
+<span class="vocab">seam</span>, <span class="vocab">adapter</span>,
+<span class="vocab">leverage</span>, <span class="vocab">locality</span>.</p>
+
+<h2>Candidate 1  -  <span class="badge strong">Strong</span> cli.py is shallow</h2>
+<div class="card">
+<p><strong>Files.</strong> <code>coldcase/cli.py</code> (256 lines), <code>coldcase/demo.py</code>.</p>
+<p><strong>Problem.</strong> <code>cli.py</code> declares eight commands and also performs six
+unrelated stages inside <code>cmd_scan</code>: path validation, transcript discovery, git
+history reading, evidence matching, ledger creation, and head manifest writing. Its
+<span class="vocab">interface</span> is nearly as large as the implementation it hides. That is
+a shallow <span class="vocab">module</span>. It also owns <code>_out_name</code> and
+<code>_write</code>, so output writing has no single home and <span class="vocab">locality</span>
+is poor.</p>
+<p><strong>Deletion test.</strong> Delete <code>cli.py</code> and the six-stage sequence has to
+be rebuilt in every caller. Complexity concentrates in one place. This is the signal to
+deepen.</p>
+<p><strong>Solution.</strong> Introduce a <code>pipeline.py</code> <span class="vocab">module</span>
+whose <span class="vocab">interface</span> is one function, <code>run_scan</code>, plus one
+writer function. It hides discovery, git, matching, persistence and manifest behind two calls.
+<code>cli.py</code> becomes one thin <span class="vocab">adapter</span> from argv to the
+<span class="vocab">module</span>. The writer is a real <span class="vocab">seam</span> only if
+a second implementation appears; with one it stays a hypothetical seam, and that is
+acceptable because the <span class="vocab">leverage</span> comes from hiding six stages, not
+from polymorphism.</p>
+<p><strong>Benefits.</strong> A test can call <code>run_scan</code> without constructing argv.
+Output paths have one owner. The command layer stops growing when a stage changes. No public
+behaviour moves.</p>
+<pre>
+BEFORE (shallow)                          AFTER (deep)
++-----------+                             +-----------+
+|   cli.py  |  argv -> 8 commands         |   cli.py  |  argv -> 8 thin adapters
+|           |       +                    +-----------+          |
+|           |  6-stage scan inline       | pipeline.py |  run_scan(...)  &lt;- small interface
+|           |  _out_name / _write        |             |  hides 6 stages + writer
++-----------+                             +-----------+
+     |                                        |
+     v                                        v
+  util, gitreader, matching, ledger       util, gitreader, matching, ledger
+  (all wired inside cmd_scan)            (all wired inside one module)
+
+deletion test: delete cli.py -> scatter 6 stages   delete pipeline.py -> concentrate 6 stages
+</pre>
+<p><strong>Decision.</strong> APPLIED in this round, under the behaviour freeze. Snapshot
+recompared immediately after the edit.</p>
+</div>
+
+<h2>Candidate 2  -  <span class="badge worth">Worth exploring</span> util.py has no single seam</h2>
+<div class="card">
+<p><strong>Files.</strong> <code>coldcase/util.py</code> (236 lines).</p>
+<p><strong>Problem.</strong> It holds hashing, canonical serialization, path checks, streaming
+limits, time parsing and label comparison. Six concerns with six small
+<span class="vocab">interfaces</span> in one <span class="vocab">module</span>.
+<span class="vocab">Locality</span> is weak: a change to streaming limits sits next to a
+change to SHA-256 bytes.</p>
+<p><strong>Deletion test.</strong> Deleting it just moves the same functions into the callers.
+No concentration. It is shallow, but splitting it into three modules would add
+<span class="vocab">seams</span> with exactly one <span class="vocab">adapter</span> each.
+The codebase-design rule says one adapter is a hypothetical seam; two make it real. So the
+split would produce three hypothetical seams and no <span class="vocab">depth</span> gain.</p>
+<p><strong>Solution.</strong> Do not split now. Revisit when a second consumer needs a
+different streaming policy or a different hash backend. Record the rejection as an ADR so a
+future review does not re-suggest it.</p>
+<p><strong>Decision.</strong> NOT APPLIED. Recorded in ADR-0002.</p>
+</div>
+
+<h2>Candidate 3  -  <span class="badge spec">Speculative</span> merge the two renderers</h2>
+<div class="card">
+<p><strong>Files.</strong> <code>coldcase/exporters.py</code>, <code>coldcase/report.py</code>.</p>
+<p><strong>Problem.</strong> Both build display strings from attributions, so a reader may see
+two similar <span class="vocab">interfaces</span>.</p>
+<p><strong>Deletion test.</strong> Each already hides its escaping rules behind one small call.
+Deleting either moves the escaping rules into the caller and loses nothing structural. The
+<span class="vocab">depth</span> is already adequate; the two <span class="vocab">modules</span>
+differ in output shape (JSON versus HTML text nodes), so merging would widen a small
+<span class="vocab">interface</span> rather than narrow it.</p>
+<p><strong>Decision.</strong> NOT APPLIED. Rejected as speculative.</p>
+</div>
+
+<h2>Candidate 4  -  <span class="badge worth">Worth exploring</span> duplicate JSONL reading</h2>
+<div class="card">
+<p><strong>Files.</strong> <code>coldcase/transcripts/adapters.py</code>,
+<code>coldcase/transcripts/base.py</code>.</p>
+<p><strong>Problem.</strong> <code>_parse_jsonl</code> handles four of the five
+<span class="vocab">adapters</span>, while the Aider Markdown reader repeats the same line,
+record and byte budget loop. Two loops enforce the same limits, so a limit change has two
+places to land.</p>
+<p><strong>Deletion test.</strong> Deleting the shared loop concentrates the budget policy in
+one place, but the Markdown path needs a different record shape, so a single
+<span class="vocab">interface</span> would have to accept a callback. That callback is a second
+<span class="vocab">adapter</span> and would make the <span class="vocab">seam</span> real, but
+it also adds indirection to the hottest input path.</p>
+<p><strong>Decision.</strong> NOT APPLIED in a behaviour-frozen round. Documented as the next
+deepening opportunity once a third transcript shape appears.</p>
+</div>
+
+<h2>Ranking and outcome</h2>
+<table>
+<thead><tr><th>Rank</th><th>Module</th><th>Strength</th><th>Deletion test</th><th>Action</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>cli.py</td><td>Strong</td><td>Concentrates complexity</td><td>Deepened into pipeline.py</td></tr>
+<tr><td>2</td><td>util.py</td><td>Worth exploring</td><td>Only moves complexity</td><td>Deferred, ADR-0002</td></tr>
+<tr><td>3</td><td>adapters.py</td><td>Worth exploring</td><td>Concentrates policy, adds indirection</td><td>Deferred</td></tr>
+<tr><td>4</td><td>exporters.py / report.py</td><td>Speculative</td><td>Already deep</td><td>Rejected</td></tr>
+</tbody>
+</table>
+
+<h2>Verification protocol</h2>
+<ol>
+<li>Capture behaviour snapshot before any edit. Record the digest in the repository.</li>
+<li>Apply candidate 1 only. Change no public command, argument, schema, exit code or string.</li>
+<li>Recompute the snapshot. A byte difference is a regression and blocks the change.</li>
+<li>Run the full unit suite and the ten review rounds again.</li>
+<li>Record the decision in CONTEXT.md and ADR-0001.</li>
+</ol>
+
+<p class="sub">No interfaces were proposed before this report was written. The manager selected
+candidate 1 under the user's explicit autonomous directive, then ran the grilling loop and
+recorded the answers in CONTEXT.md.</p>
+</body>
+</html>
